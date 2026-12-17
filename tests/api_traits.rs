@@ -227,3 +227,16 @@ fn every_options_type_has_new_equal_to_default() {
     assert_eq!(SnapshotOptions::new(), SnapshotOptions::default());
     assert_eq!(ListSnapshotsParams::new(), ListSnapshotsParams::default());
 }
+
+#[test]
+fn filesystem_writes_can_run_in_a_spawned_task() {
+    fn requires_send(_: impl Send) {}
+
+    let _check = |sandbox: Sandbox, entries: Vec<WriteEntry>, options: WriteOptions| {
+        requires_send(async move {
+            let files = sandbox.files();
+            files.write("/first", "one", &options).await?;
+            files.write_files(&entries, &options).await
+        });
+    };
+}

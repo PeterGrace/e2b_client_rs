@@ -1521,20 +1521,21 @@ impl Filesystem {
             // earlier entry answered). `try_for_each` stops at the first error
             // and drops the stream, which cancels the uploads still in flight;
             // each result is stored at its entry's index to keep entry order.
-            let uploads =
-                futures_util::stream::iter(entries.iter().enumerate().map(|(index, entry)| {
-                    let body = if options.gzip {
-                        gzip_body(std::io::Cursor::new(entry.data.clone()))
-                    } else {
-                        reqwest::Body::from(entry.data.clone())
-                    };
-                    let upload =
-                        self.post_octet_stream(&entry.path, body, options, &metadata, timeout);
-                    // The stream must yield `Result<future, error>`; `map_ok` tags
-                    // the upload's answer with its entry index. `move` copies
-                    // `index` (a `usize`) into the closure.
-                    Ok(upload.map_ok(move |infos| (index, infos)))
-                }));
+            // Map owned indices so the upload future stays Send even while it
+            // borrows the entries. Uploads are still prepared only as polled.
+            let uploads = futures_util::stream::iter((0..entries.len()).map(|index| {
+                let entry = &entries[index];
+                let body = if options.gzip {
+                    gzip_body(std::io::Cursor::new(entry.data.clone()))
+                } else {
+                    reqwest::Body::from(entry.data.clone())
+                };
+                let upload = self.post_octet_stream(&entry.path, body, options, &metadata, timeout);
+                // The stream must yield `Result<future, error>`; `map_ok` tags
+                // the upload's answer with its entry index. `move` copies
+                // `index` (a `usize`) into the closure.
+                Ok(upload.map_ok(move |infos| (index, infos)))
+            }));
             // `Vec::new` does not allocate, so this costs one slot per entry.
             let mut written: Vec<Vec<WriteInfo>> = std::iter::repeat_with(Vec::new)
                 .take(entries.len())
