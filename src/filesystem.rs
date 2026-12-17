@@ -1521,8 +1521,11 @@ impl Filesystem {
             // earlier entry answered). `try_for_each` stops at the first error
             // and drops the stream, which cancels the uploads still in flight;
             // each result is stored at its entry's index to keep entry order.
-            // Map owned indices so the upload future stays Send even while it
-            // borrows the entries. Uploads are still prepared only as polled.
+            // Map owned indices: with `entries.iter().enumerate()`, the map
+            // closure takes a borrowed WriteEntry and rustc cannot prove it
+            // works for every borrow lifetime when checking that the async
+            // write is Send (rust-lang/rust#64552). Borrowing inside the
+            // closure keeps upload preparation lazy without that bound.
             let uploads = futures_util::stream::iter((0..entries.len()).map(|index| {
                 let entry = &entries[index];
                 let body = if options.gzip {
